@@ -1,0 +1,14 @@
+prithvi --sources prithvi
+scalemae --sources scalemae
+copernicus --sources copernicus
+croma --sources croma
+dofa --sources dofa
+pr_sc --sources prithvi scalemae
+pr_sc_co --sources prithvi scalemae copernicus
+pr_sc_co_cr --sources prithvi scalemae copernicus croma
+pr_sc_co_d --sources prithvi scalemae copernicus dofa
+d_cr --sources dofa croma
+d_cr_co --sources dofa croma copernicus
+d_cr_co_sc --sources dofa croma copernicus scalemae
+all --sources dofa croma copernicus scalemae prithvi
+all_nodropout --sources dofa croma copernicus scalemae prithvi --dropout 0

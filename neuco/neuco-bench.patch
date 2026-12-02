@@ -1,0 +1,25 @@
+--- a/benchmark/evaluation/linear_probing.py
++++ b/benchmark/evaluation/linear_probing.py
+@@ -268,6 +268,10 @@
+     save_loss_curve(train_losses, output_dir, task_name, loss_type="train")
+     save_loss_curve(val_losses, output_dir, task_name, loss_type="validation")
+ 
++    # Keep the probe of every fold, for the attribution analysis of embed2scale-solution
++    for i, fold_result in enumerate(fold_results):
++        torch.save(fold_result.best_model_state, output_dir / task_name / f"model_{i}.pth")
++
+     # Compute summary Q-statistic
+     mean_score = np.nanmean(best_metrics)
+     std_dev = np.nanstd(best_metrics)
+--- a/benchmark/evaluation/evaluation.py
++++ b/benchmark/evaluation/evaluation.py
+@@ -34,7 +34,8 @@
+         config: Dictionary containing evaluation configurations.
+         exclude_file: Path to file containing embedding IDs to exclude. If not provided, exclude no embeddings.
+     """
+-    fix_all_seeds(seed=42)
++    # Unseeded, as for the results of the paper: a fixed seed would tie every score to one probe initialization
++    # fix_all_seeds(seed=42)
+     device = torch.device(config.get("device", "cuda" if torch.cuda.is_available() else "cpu"))
+ 
+     # Determine device

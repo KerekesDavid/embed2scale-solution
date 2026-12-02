@@ -7,15 +7,20 @@ dependencies:
   - python=3.10
   - pytorch
   - torchvision
+  - pytorch-cuda=11.8
   - timm
   - einops
+  - torchgeo
   - rasterio
   - pyproj
-  - pytorch-cuda=11.8
-  - ca-certificates
-  - openssl
-  - torchgeo
-  - certifi
   - xarray
   - zarr
-  - wandb
+  - numpy
+  - pandas
+  - scipy
+  - matplotlib
+  - tqdm
+  - ca-certificates
+  - openssl
+  - certifi
+  - wandb  # optional, only for train.py --wandb_project

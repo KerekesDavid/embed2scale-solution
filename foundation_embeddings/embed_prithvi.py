@@ -1,156 +1,69 @@
+"""Prithvi-EO-2.0-600M embeddings: mean and standard deviation over the output tokens of the last
+layer, with the four seasons of S2L1C as the four input frames.
+
+Usage (from this directory): python embed_prithvi.py DATA_SPLIT_DIR OUTPUT.npz [--limit N]
+Output: {id: float32 (1, 2560)} under "embeddings", and the ids that failed under "failed_files".
+"""
+
+import argparse
 import os
-import sys
-import time
 
 import numpy as np
 import torch
 from torchvision import transforms
 from tqdm import tqdm
 
-from challenge_dataset import (
-    S1GRD_MEAN_SSL4EO,
-    S1GRD_STD_SSL4EO,
-    S2L1C_MEAN_SSL4EO,
-    S2L1C_STD_SSL4EO,
-    E2SChallengeDataset,
-)
+from challenge_dataset import E2SChallengeDataset
 from prithvi_mae import PrithviMAE
 
-# --- Main Execution Block ---
-if __name__ == "__main__":
-    # --- Configuration ---
-    if torch.cuda.is_available():
-        device = torch.device("cuda")
-    else:
-        device = torch.device("cpu")
-    print(f"Using device: {device}")
+# Prithvi's input bands (HLS B02-B07, i.e. S2 B2, B3, B4, B8A, B11, B12) as indices into the 13
+# S2L1C bands, and its normalisation statistics
+BANDS = [1, 2, 3, 8, 11, 12]
+MEAN = torch.tensor([1087.0, 1342.0, 1433.0, 2734.0, 1958.0, 1363.0])[None, :, None, None]
+STD = torch.tensor([2248.0, 2179.0, 2178.0, 1850.0, 1242.0, 1049.0])[None, :, None, None]
 
-    # Load model
-    print("Loading model...")
+parser = argparse.ArgumentParser()
+parser.add_argument("data_dir")
+parser.add_argument("output")
+parser.add_argument("--limit", type=int, default=None, help="only embed the first N cubes")
+args = parser.parse_args()
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+# Configuration from config.json of ibm-nasa-geospatial/Prithvi-EO-2.0-600M on Hugging Face
+model = PrithviMAE(
+    img_size=224, patch_size=(1, 14, 14), num_frames=4, in_chans=6, embed_dim=1280, depth=32,
+    num_heads=16, decoder_embed_dim=512, decoder_depth=8, decoder_num_heads=16, mlp_ratio=4.0,
+    coords_encoding=[], coords_scale_learn=False, mask_ratio=0.75, norm_pix_loss=False,
+)
+checkpoint = torch.load("./pretrained_models/Prithvi_EO_V2_600M.pt", map_location="cpu", weights_only=True)
+model.load_state_dict(checkpoint, strict=True)
+model.eval().to(device)
+
+dataset = E2SChallengeDataset(
+    args.data_dir,
+    modalities=["s2l1c"],
+    dataset_name="bands",
+    transform=None,
+    concat=False,
+    output_file_name=True,
+    shift_s2_channels=False,
+)
+
+embeddings, failed = {}, []
+for idx in tqdm(range(len(dataset) if args.limit is None else args.limit)):
+    sample = dataset[idx]
     try:
-        model = PrithviMAE()
-
-        # Load manually downloaded pre-trained weights
-        checkpoint_path = "./pretrained_models/Prithvi_EO_V2_600M.pt"
-        checkpoint = torch.load(checkpoint_path, map_location="cpu")
-        model.encoder.load_state_dict(
-            checkpoint, strict=False
-        )  # Set strict=False in case of missing keys
-        model.eval()  # Set to evaluation mode
-        model.to(device)
-        print("model loaded successfully.")
+        # (1, season, band, H, W) -> normalised (season, 6, 224, 224) -> (1, 6, season, 224, 224)
+        x = sample["data"]["s2l1c"][0, :, BANDS].to(device)
+        x = transforms.functional.resize((x - MEAN.to(device)) / STD.to(device), [224, 224], antialias=True)
+        x = x.permute(1, 0, 2, 3)[None]
+        with torch.no_grad():
+            tokens = model.forward_features(x, None, None)[-1][0]  # (tokens, 1280)
+        embeddings[sample["file_name"]] = torch.cat([tokens.mean(0), tokens.std(0)])[None].float().cpu().numpy()
     except Exception as e:
-        print(f"FATAL: Error loading model: {e}")
-        exit()
+        print(f"Failed on {sample['file_name']}: {e}")
+        failed.append(sample["file_name"])
 
-    path_to_data = sys.argv[1]
-    output_file = sys.argv[2]
-
-    # Script Parameters
-    os.makedirs(os.path.dirname(output_file), exist_ok=True)
-    save_temporal_embeddings = True
-    print(f"Using data path: {path_to_data}")
-    print(f"Temporal embeddings will be saved to (if enabled): {output_file}")
-
-    # Embedding dimensions
-    MODALITIES_TO_PROCESS = ["s1", "s2l1c"]
-    N_SEASONS = 4
-    n_samples_to_process = None
-
-    # Data Preparation
-    mean_s1 = S1GRD_MEAN_SSL4EO
-    std_s1 = S1GRD_STD_SSL4EO
-    mean_s2l1c = S2L1C_MEAN_SSL4EO
-    std_s2l1c = S2L1C_STD_SSL4EO
-    data_transform = transforms.Compose(
-        [transforms.Normalize(mean=mean_s1 + mean_s2l1c, std=std_s1 + std_s2l1c)]
-    )
-    data_preprocess = transforms.Resize((256, 256), antialias=True)
-
-    temporal_embeddings = {}  # Dict: file_name -> np.array(1, 1536)
-
-    print("Initializing dataset for temporal embedding generation...")
-    try:
-        dataset_e2s = E2SChallengeDataset(
-            path_to_data,
-            modalities=MODALITIES_TO_PROCESS,
-            dataset_name="bands",
-            transform=data_transform,
-            concat=False,
-            output_file_name=True,
-            shift_s2_channels=True,
-            seasons=N_SEASONS,
-        )
-        print(f"Length of dataset: {len(dataset_e2s)}")
-    except Exception as e:
-        print(f"FATAL: Failed to initialize dataset: {e}")
-        exit()
-
-    indices_to_process = list(range(len(dataset_e2s)))
-    if n_samples_to_process is not None:
-        indices_to_process = indices_to_process[
-            : min(n_samples_to_process, len(dataset_e2s))
-        ]
-    print(f"Will process {len(indices_to_process)} samples for temporal embeddings.")
-
-    print("Starting temporal embedding generation...")
-    failed_files_gen = []
-    start_time_proc = time.time()
-
-    for idx in tqdm(
-        indices_to_process, desc="Processing samples for temporal embeddings"
-    ):
-        try:
-            data_file_name = dataset_e2s[idx]
-            data_dict = data_file_name["data"]
-            file_name = data_file_name["file_name"]
-
-            img_all_t = []
-            with torch.no_grad():
-                for t in range(N_SEASONS):  # Loop through time steps
-                    embeddings_modalities_t = {}  # Embeddings for this time step t
-
-                    for m in MODALITIES_TO_PROCESS:  # Loop through modalities
-                        if m not in data_dict:
-                            continue  # Skip if modality missing
-                        tensor = data_dict[m].to(device)  # Full tensor [1, 4, C, H, W]
-                        if m == "s2l1c":
-                            C1 = tensor[:, t, 2:5, :, :]
-                            C2 = tensor[:, t, 8:9, :, :]
-                            C3 = tensor[:, t, 11:, :, :]
-                            img_t = torch.cat([C1, C2, C3], dim=1)
-                        else:
-                            continue
-                        img_resized_t = data_preprocess(img_t)
-                    img_all_t.append(img_resized_t)
-                img_all_t = torch.stack(img_all_t)
-                img_all_t = img_all_t.permute(1, 2, 0, 3, 4)
-                temporal_coords, location_coords = [], []
-
-                feature_list = model.forward_features(
-                    img_all_t, temporal_coords, location_coords
-                )  # 12x1025x768
-                stacked_tensor = torch.stack(feature_list)[11:, :, :]
-                stacked_tensor = stacked_tensor.squeeze()
-                features_mean = stacked_tensor.mean(dim=0)
-                features_std = stacked_tensor.std(dim=0)
-                combined_embedding = torch.cat(([features_mean, features_std]), dim=0)
-                combined_embedding = combined_embedding.unsqueeze(0)
-                temporal_embeddings[file_name] = combined_embedding.cpu().numpy()
-
-        except Exception as e:
-            current_file_name = (
-                f"Index_{idx}" if "file_name" not in locals() else file_name
-            )
-            print(f"\nERROR processing sample {current_file_name}: {e}")
-            failed_files_gen.append(current_file_name)
-
-    # Save intermediate temporal embeddings
-    if save_temporal_embeddings:
-        print(f"Saving temporal embeddings to {output_file}...")
-        np.savez_compressed(
-            output_file,
-            embeddings=temporal_embeddings,
-            failed_files=np.array(failed_files_gen, dtype=object),
-        )  # Use object array for strings
-        print("Temporal embeddings saved.")
+print(f"{len(embeddings)} embeddings, {len(failed)} failed")
+os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+np.savez_compressed(args.output, embeddings=embeddings, failed_files=np.array(failed, dtype=object))
