@@ -1,11 +1,10 @@
 # Fused Geospatial Embeddings for Compressed Neural Representations
 
-Code for the paper *Fused Geospatial Embeddings for Compressed Neural Representations: A Winning
-Solution to the Embed2Scale Challenge*. Our solution achieved the highest Q-mean on the
+Code for the paper [*Fused Geospatial Embeddings for Compressed Neural Representations: A Winning
+Solution to the Embed2Scale Challenge*](https://arxiv.org/abs/2612.10495). Our solution achieved the highest Q-mean on the
 [evaluation leaderboard](https://eval.ai/web/challenges/challenge-page/2465/leaderboard/6117) of the
 [Embed2Scale](https://eval.ai/web/challenges/challenge-page/2465/overview) challenge, and we first
-presented it at the [REO workshop](https://sites.google.com/view/reoeurips) at EurIPS
-([short paper](https://github.com/REO-workshop/2025-EurIPS-REO-workshop/blob/main/papers/Fused_Kerekes.pdf)).
+presented it at the [REO workshop](https://sites.google.com/view/reoeurips) at EurIPS.
 
 The method embeds each SSL4EO-S12 data cube with five frozen geospatial foundation models (FMs):
 Copernicus-FM, CROMA, DOFA, Prithvi-EO-2.0 and Scale-MAE. A two-layer autoencoder then compresses
