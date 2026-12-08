@@ -1,4 +1,4 @@
-# Fused Geospatial Embeddings for Compressed Neural Representations
+# Fused Geospatial Embeddings for Compact Neural Representations: A Winning Solution to the Embed2Scale Challenge
 
 Code for the paper [*Fused Geospatial Embeddings for Compact Neural Representations: A Winning Solution to 
 the Embed2Scale Challenge*](https://arxiv.org/abs/2612.10495). Our solution achieved the highest Q-mean on the
