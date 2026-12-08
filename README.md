@@ -42,12 +42,7 @@ and recreate the `dev` and `eval` phases of the challenge as described in its RE
 `data/SSL4EO-S12-downstream/` contains `data_dev/`, `data_eval/` and `labels/`.
 
 Install [NeuCo-Bench](https://github.com/embed2scale/NeuCo-Bench) next to this repository in its
-own environment, at the commit we used, with our patch applied.
-
-The patch saves the linear probe of every fold, which the attribution analysis needs, and 
-removes NeuCo-Bench's fixed seed, as for our results: a fixed seed would tie every score 
-to one initialization of the probes. Scoring the same embeddings twice therefore gives 
-slightly different results. Then add the two noise tasks to the labels:
+own environment, at the commit we used, with our patch applied, and add the two noise tasks to the labels:
 
 ```
 git clone https://github.com/embed2scale/NeuCo-Bench.git ../NeuCo-Bench
